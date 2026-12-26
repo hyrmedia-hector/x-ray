@@ -15,6 +15,7 @@ from xray.pdf_utils import (
     get_bad_redactions,
     get_good_rectangles,
     get_intersecting_chars,
+    group_chars_by_rect,
     intersects,
 )
 from xray.text_utils import looks_like_a_date
@@ -132,6 +133,54 @@ class IntersectionTest(TestCase):
                 [rectangle_factory((0.5, 0.5, 1.5, 1.5), 1, 1)],
             )
         )
+
+    def test_touching_edges_and_empty_rectangles(self):
+        for bbox in (
+            (0, 1, 1, 2),
+            (2, 1, 3, 2),
+            (1, 0, 2, 1),
+            (1, 2, 2, 3),
+            (1.5, 1, 1.5, 2),
+        ):
+            with self.subTest(bbox=bbox):
+                rect = rectangle_factory(bbox, 1, 1)
+                self.assertFalse(intersects(self.rect, [rect]))
+
+    def test_occlusion_must_exceed_threshold(self):
+        text = rectangle_factory((-5, -1, 5, 1), 0, 1)
+        cover = rectangle_factory((-5, -1, 3, 1), 1, 1)
+        self.assertFalse(intersects(text, [cover], 0.8))
+        cover.x1 += 0.001
+        self.assertTrue(intersects(text, [cover], 0.8))
+
+    def test_infinite_rectangle_has_no_coordinate_limit(self):
+        cover = rectangle_factory(tuple(fitz.INFINITE_RECT()), 1, 1)
+        x = cover.x1
+        text = rectangle_factory((x, 0, x + 10, 1), 0, 1)
+        self.assertTrue(intersects(text, [cover]))
+
+    def test_group_chars_keeps_duplicates_and_removes_matches_in_place(self):
+        lower = rectangle_factory((0, 0, 4, 2), 1, 1)
+        upper = rectangle_factory((1, 0, 3, 2), 2, 1)
+        duplicate = {"c": "A", "rect": Rect(1, 0, 2, 1)}
+        left = {"c": "L", "rect": Rect(-1, 0, 0, 1)}
+        right = {"c": "R", "rect": Rect(4, 0, 5, 1)}
+        chars = [
+            left,
+            duplicate,
+            {"c": "B", "rect": Rect(2, 0, 3, 1)},
+            duplicate.copy(),
+            right,
+            {"c": "C", "rect": Rect(3, 0, 4, 1)},
+        ]
+        self.assertEqual(
+            group_chars_by_rect(chars, [lower, upper]),
+            [
+                {"bbox": tuple(upper), "text": "ABA"},
+                {"bbox": tuple(lower), "text": "C"},
+            ],
+        )
+        self.assertEqual(chars, [left, right])
 
 
 class OcclusionTest(TestCase):

@@ -6,7 +6,7 @@
 
 ## Upcoming Changes
 
- - N/A
+ - Speed up PDF inspection on pages with many redaction boxes.
 
 ## Current Version
 

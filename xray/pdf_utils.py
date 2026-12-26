@@ -83,6 +83,16 @@ def get_good_rectangles(page: Page) -> list[Rect]:
     return good_rectangles
 
 
+def _intersection_area(a: Rect, b: Rect) -> float:
+    """Skip the PyMuPDF intersection if the rectangles share no area."""
+    disjoint = a.y1 <= b.y0 or b.y1 <= a.y0 or a.x1 <= b.x0 or b.x1 <= a.x0
+    # PyMuPDF treats its infinite rectangle as unbounded, even beyond
+    # the coordinates that represent it.
+    if disjoint and not (a.is_infinite or b.is_infinite):
+        return 0.0
+    return abs(a & b)
+
+
 def intersects(
     text_rect: Rect,
     rectangles: list[Rect],
@@ -110,7 +120,7 @@ def intersects(
 
     overlapping_areas = []
     for rect in rectangles:
-        intersecting_area = abs(text_rect & rect)
+        intersecting_area = _intersection_area(text_rect, rect)
         if intersecting_area > 0 and rect.seqno > text_rect.seqno:
             # Intersecting text was drawn first, meaning it's behind the rect.
             overlapping_areas.append(intersecting_area)
@@ -211,15 +221,14 @@ def group_chars_by_rect(
             "bbox": (rect.x0, rect.y0, rect.x1, rect.y1),
             "text": "",
         }
-        # Make a copy of the chars list so we can manipulate it in the loop
-        char_copy = chars.copy()
-        for char in char_copy:
-            if abs(char["rect"] & rect):
-                # The char intersects with this rectangle. Add it to the
-                # redaction dict, and remove it from the list so it doesn't
-                # get analyzed again.
+        remaining = []
+        for char in chars:
+            if _intersection_area(char["rect"], rect):
                 redaction["text"] += char["c"]
-                chars.remove(char)
+            else:
+                remaining.append(char)
+        # Keep the caller's list and the order of the unmatched characters.
+        chars[:] = remaining
         redactions.append(redaction)
 
     return redactions
